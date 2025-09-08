@@ -1,0 +1,204 @@
+<!doctype html>
+<html lang="hi">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Hindi Text & Speech (PWA test)</title>
+  <style>
+    body{font-family: system-ui,Arial; max-width:800px; margin:24px auto; padding:12px;}
+    h1{font-size:28px;margin-bottom:8px}
+    textarea{width:100%; height:180px; padding:12px; font-size:18px; box-sizing:border-box}
+    .controls{margin-top:12px}
+    .btn{padding:10px 16px; margin:6px; background:#2b6cb0; color:#fff; border-radius:6px; border:0; cursor:pointer}
+    .small{font-size:14px}
+    #display{border-radius:8px; padding:12px; margin-top:12px; border:1px solid #ddd; min-height:48px}
+    .word{padding:2px 4px}
+    .highlight{background:#fff176}
+    .playbar{display:flex; align-items:center; gap:12px; margin-top:12px}
+  </style>
+</head>
+<body>
+  <h1>Hindi Text & Speech</h1>
+
+  <label>Enter or paste Hindi text:</label>
+  <textarea id="txt" placeholder="यहाँ लिखें..." ></textarea>
+
+  <div style="margin-top:8px">
+    <input type="file" id="imgfile" accept="image/*" />
+    <button id="ocrBtn" class="btn" style="background:#4CAF50">Extract from image</button>
+  </div>
+
+  <div class="controls">
+    <label><input type="checkbox" id="sequence" checked> Sequence</label>
+    <label style="margin-left:12px"><input type="checkbox" id="randomize"> Randomize</label>
+    <div style="margin-top:8px">
+      <label class="small">Speed (words/min): </label>
+      <input id="wpm" type="number" value="150" style="width:100px;padding:6px"/>
+      <label style="margin-left:12px" class="small">Time (min - randomize only):</label>
+      <input id="minutes" type="number" value="0" style="width:80px;padding:6px"/>
+    </div>
+    <div style="margin-top:8px">
+      <button id="startStt" class="btn" style="background:#2c7a7b">Start Voice Input (Hindi)</button>
+      <button id="stopStt" class="btn" style="background:#718096">Stop Voice Input</button>
+      <button id="submit" class="btn" style="background:#2b6cb0">SUBMIT (Generate Audio/Play)</button>
+      <button id="pauseBtn" class="btn" style="background:#e76f51">Pause</button>
+      <button id="resumeBtn" class="btn" style="background:#38a169">Resume</button>
+    </div>
+  </div>
+
+  <div id="display" aria-live="polite"></div>
+
+  <div class="playbar">
+    <div id="status">Ready</div>
+    <progress id="progress" value="0" max="100" style="flex:1"></progress>
+  </div>
+
+  <script src="https://cdn.jsdelivr.net/npm/tesseract.js@2/dist/tesseract.min.js"></script>
+  <script>
+    // Basic helpers & localStorage
+    const txt = document.getElementById('txt');
+    const display = document.getElementById('display');
+    const wpmInput = document.getElementById('wpm');
+    const minutesInput = document.getElementById('minutes');
+    const progress = document.getElementById('progress');
+    const status = document.getElementById('status');
+
+    // restore last text
+    txt.value = localStorage.getItem('lastHindiText') || '';
+
+    function saveText(){ localStorage.setItem('lastHindiText', txt.value); }
+
+    // show text as word spans (for highlighting)
+    function renderSpans(text){
+      const words = text.trim().split(/\s+/).filter(Boolean);
+      display.innerHTML = words.map((w,i)=>`<span class="word" data-index="${i}">${w}</span>`).join(' ');
+      return words;
+    }
+
+    // SPEECH RECOGNITION (Speech-to-Text) - hi-IN
+    let recognition;
+    if(('webkitSpeechRecognition' in window) || ('SpeechRecognition' in window)){
+      const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+      recognition = new SR();
+      recognition.lang = 'hi-IN';
+      recognition.interimResults = true;
+      recognition.onresult = (ev) => {
+        let final = '';
+        for(let i=0;i<ev.results.length;i++){
+          if(ev.results[i].isFinal) final += ev.results[i][0].transcript + ' ';
+        }
+        if(final.trim()) { txt.value += final + ' '; saveText(); }
+      };
+      recognition.onerror = (e)=> console.log('STT err', e);
+    } else {
+      console.log('SpeechRecognition not supported');
+    }
+
+    document.getElementById('startStt').onclick = ()=> {
+      if(!recognition){ alert('Speech-to-text not supported in this browser. Use Chrome on desktop or Android Chrome.'); return; }
+      recognition.start();
+      status.textContent = 'Listening...';
+    };
+    document.getElementById('stopStt').onclick = ()=> {
+      if(recognition) recognition.stop();
+      status.textContent = 'Ready';
+    };
+
+    // OCR - Tesseract
+    document.getElementById('ocrBtn').onclick = async ()=>{
+      const f = document.getElementById('imgfile').files[0];
+      if(!f){ alert('Choose an image first'); return; }
+      status.textContent = 'Extracting text from image...';
+      const url = URL.createObjectURL(f);
+      try{
+        const res = await Tesseract.recognize(url, 'hin'); // may need language data for best accuracy
+        txt.value += res.data.text + ' ';
+        saveText();
+        status.textContent = 'OCR completed';
+      }catch(err){
+        console.error(err);
+        alert('OCR failed. Try a clearer image.');
+        status.textContent = 'Ready';
+      }
+    };
+
+    // SPEECH SYNTHESIS + Highlighting + Pause/Resume + Randomization
+    let utterQueue = [];
+    let speaking = false;
+    function speakText(text, wpm, onDone){
+      // create utterance
+      if(!('speechSynthesis' in window)){ alert('Browser does not support speechSynthesis'); return; }
+      speechSynthesis.cancel();
+      const u = new SpeechSynthesisUtterance(text);
+      u.lang = 'hi-IN';
+      // approximate mapping: default ~180 wpm -> rate 1
+      const rate = Math.max(0.3, Math.min(2.0, (Number(wpm)||150)/180 ));
+      u.rate = rate;
+      // create span display
+      const words = renderSpans(text);
+      let lastHighlight = -1;
+      u.onboundary = (ev)=>{
+        const charIndex = ev.charIndex || 0;
+        // find word index by char index
+        const prefix = text.slice(0, charIndex+1);
+        const idx = prefix.trim().split(/\s+/).length - 1;
+        if(idx !== lastHighlight){
+          lastHighlight = idx;
+          // remove highlights
+          document.querySelectorAll('#display .word').forEach(el => el.classList.remove('highlight'));
+          const el = document.querySelector(`#display .word[data-index="${idx}"]`);
+          if(el) el.classList.add('highlight');
+          // progress
+          const p = Math.round((idx+1)/words.length*100);
+          progress.value = p;
+        }
+      };
+      u.onend = ()=>{
+        progress.value = 100;
+        if(onDone) onDone();
+      };
+      speechSynthesis.speak(u);
+      speaking = true;
+      status.textContent = 'Speaking...';
+    }
+
+    document.getElementById('pauseBtn').onclick = ()=> {
+      if(speechSynthesis.speaking) { speechSynthesis.pause(); status.textContent = 'Paused'; }
+    };
+    document.getElementById('resumeBtn').onclick = ()=> {
+      if(speechSynthesis.paused) { speechSynthesis.resume(); status.textContent = 'Speaking...'; }
+    };
+
+    // SUBMIT logic: prepare text based on sequence/randomize + time/wpm
+    document.getElementById('submit').onclick = ()=> {
+      saveText();
+      const text = txt.value.trim();
+      if(!text){ alert('Enter some Hindi text first'); return; }
+      const wpm = Number(wpmInput.value) || 150;
+      const minutes = Number(minutesInput.value) || 0;
+      const isRandom = document.getElementById('randomize').checked;
+      const isSequence = document.getElementById('sequence').checked;
+
+      if(isRandom){
+        const words = text.split(/\s+/).filter(Boolean);
+        if(words.length===0){ alert('No words to randomize'); return; }
+        // compute how many words to speak: time (min) * wpm, if time 0 speak N words once
+        const wordsNeeded = minutes>0 ? Math.max(10, Math.floor(minutes * wpm)) : Math.max(words.length, 20);
+        let out = [];
+        for(let i=0;i<wordsNeeded;i++){
+          const w = words[Math.floor(Math.random()*words.length)];
+          out.push(w);
+        }
+        speakText(out.join(' '), wpm, ()=>{ status.textContent='Ready'; });
+      } else {
+        // sequence mode: speak full text
+        speakText(text, wpm, ()=>{ status.textContent='Ready'; });
+      }
+    };
+
+    // save on changes
+    txt.addEventListener('input', ()=> saveText());
+
+  </script>
+</body>
+</html>
