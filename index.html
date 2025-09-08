@@ -227,6 +227,17 @@
       transition: width 0.3s;
     }
     
+    .audio-file-name {
+      text-align: center;
+      font-size: 0.9rem;
+      color: #333;
+      font-weight: 500;
+      margin-bottom: 12px;
+      padding: 8px;
+      background: #f8f9fa;
+      border-radius: 6px;
+    }
+    
     .time-display {
       text-align: center;
       font-size: 0.9rem;
@@ -382,6 +393,7 @@
       <button class="install-btn">Install</button>
     </div>
     
+    <!-- Hindi Text Input -->
     <div class="card">
       <div class="card-title">Hindi Text Input</div>
       <textarea id="textInput" class="text-input" placeholder="यहाँ अपना हिंदी टेक्स्ट लिखें..."></textarea>
@@ -395,25 +407,9 @@
         </div>
       </div>
       <input type="file" id="imageFile" accept="image/*" style="display: none;">
-      <button id="generateBtn" class="btn generate-btn">🎵 Generate Speech</button>
     </div>
     
-    <div class="card">
-      <div class="card-title">Audio Controls</div>
-      <div class="time-display">
-        <span id="timeDisplay">0:00 / 0:00</span>
-      </div>
-      <div class="progress-bar">
-        <div id="progressFill" class="progress-fill"></div>
-      </div>
-      <div class="audio-controls">
-        <button id="playBtn" class="audio-btn play" disabled>▶️</button>
-        <button id="pauseBtn" class="audio-btn">⏸️</button>
-        <button id="stopBtn" class="audio-btn">⏹️</button>
-        <button id="downloadBtn" class="audio-btn" disabled>⬇️</button>
-      </div>
-    </div>
-    
+    <!-- Reading Mode & Settings -->
     <div class="card">
       <div class="card-title">Reading Mode</div>
       <div class="reading-mode">
@@ -437,7 +433,7 @@
             <label class="slider-label">
               Speed: <span id="speedValue" class="slider-value">150</span> WPM
             </label>
-            <input type="range" id="speedSlider" class="slider" min="50" max="300" value="150">
+            <input type="range" id="speedSlider" class="slider" min="20" max="300" value="150">
           </div>
           
           <div class="slider-group">
@@ -453,6 +449,12 @@
               <option value="default">Default</option>
               <option value="female">Female</option>
               <option value="male">Male</option>
+              <option value="young">Young</option>
+              <option value="old">Mature</option>
+              <option value="calm">Calm</option>
+              <option value="energetic">Energetic</option>
+              <option value="professional">Professional</option>
+              <option value="friendly">Friendly</option>
             </select>
           </div>
           
@@ -464,6 +466,29 @@
             <div class="duration-note">In randomization mode, words will be repeated randomly for the specified duration</div>
           </div>
         </div>
+      </div>
+    </div>
+    
+    <!-- Generate Speech Button -->
+    <div class="card">
+      <button id="generateBtn" class="btn generate-btn">🎵 Generate Speech</button>
+    </div>
+    
+    <!-- Audio Controls -->
+    <div class="card">
+      <div class="card-title">Audio Controls</div>
+      <div id="audioFileName" class="audio-file-name">No audio generated</div>
+      <div class="time-display">
+        <span id="timeDisplay">0:00 / 0:00</span>
+      </div>
+      <div class="progress-bar">
+        <div id="progressFill" class="progress-fill"></div>
+      </div>
+      <div class="audio-controls">
+        <button id="playBtn" class="audio-btn play" disabled>▶️</button>
+        <button id="pauseBtn" class="audio-btn">⏸️</button>
+        <button id="stopBtn" class="audio-btn">⏹️</button>
+        <button id="downloadBtn" class="audio-btn" disabled>⬇️</button>
       </div>
     </div>
   </div>
@@ -484,6 +509,7 @@
     const imageFile = document.getElementById('imageFile');
     const timeDisplay = document.getElementById('timeDisplay');
     const progressFill = document.getElementById('progressFill');
+    const audioFileName = document.getElementById('audioFileName');
     
     // Control elements
     const speedSlider = document.getElementById('speedSlider');
@@ -652,6 +678,13 @@
       playBtn.disabled = false;
       downloadBtn.disabled = false;
       
+      // Update audio file name
+      const mode = document.querySelector('input[name="readingMode"]:checked').value;
+      const speed = speedSlider.value;
+      const pitch = pitchSlider.value;
+      const tone = toneSelect.value;
+      audioFileName.textContent = `Hindi Speech - ${mode} mode (${speed} WPM, ${pitch}x pitch, ${tone} voice)`;
+      
       generateBtn.textContent = '✅ Audio Generated';
       setTimeout(() => {
         generateBtn.textContent = '🎵 Generate Speech';
@@ -678,11 +711,49 @@
         const tonePreference = toneSelect.value;
         
         if (tonePreference !== 'default') {
-          const preferredVoice = voices.find(voice => 
-            voice.lang.includes('hi') && 
-            (tonePreference === 'female' ? voice.name.toLowerCase().includes('female') : 
-             voice.name.toLowerCase().includes('male'))
+          let preferredVoice = null;
+          
+          // Try to find Hindi voices first
+          const hindiVoices = voices.filter(voice => 
+            voice.lang.includes('hi') || voice.lang.includes('Hindi')
           );
+          
+          if (hindiVoices.length > 0) {
+            switch(tonePreference) {
+              case 'female':
+                preferredVoice = hindiVoices.find(voice => 
+                  voice.name.toLowerCase().includes('female') || 
+                  voice.name.toLowerCase().includes('woman')
+                );
+                break;
+              case 'male':
+                preferredVoice = hindiVoices.find(voice => 
+                  voice.name.toLowerCase().includes('male') || 
+                  voice.name.toLowerCase().includes('man')
+                );
+                break;
+              case 'young':
+                preferredVoice = hindiVoices.find(voice => 
+                  voice.name.toLowerCase().includes('young') || 
+                  voice.name.toLowerCase().includes('teen')
+                );
+                break;
+              case 'old':
+                preferredVoice = hindiVoices.find(voice => 
+                  voice.name.toLowerCase().includes('mature') || 
+                  voice.name.toLowerCase().includes('senior')
+                );
+                break;
+              default:
+                preferredVoice = hindiVoices[Math.floor(Math.random() * hindiVoices.length)];
+            }
+            
+            // If no specific match, use first available Hindi voice
+            if (!preferredVoice && hindiVoices.length > 0) {
+              preferredVoice = hindiVoices[0];
+            }
+          }
+          
           if (preferredVoice) {
             currentUtterance.voice = preferredVoice;
           }
@@ -723,6 +794,7 @@
       isPlaying = false;
       playBtn.textContent = '▶️';
       progressFill.style.width = '0%';
+      timeDisplay.textContent = '0:00 / 0:00';
     }
     
     function downloadAudio() {
