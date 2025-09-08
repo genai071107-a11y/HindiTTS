@@ -1,0 +1,103 @@
+#!/usr/bin/env python3
+import os
+import json
+import requests
+from http.server import HTTPServer, SimpleHTTPRequestHandler
+from urllib.parse import urlparse, parse_qs
+import threading
+import time
+
+class CustomHandler(SimpleHTTPRequestHandler):
+    def do_POST(self):
+        if self.path == '/api/generate-text':
+            try:
+                content_length = int(self.headers['Content-Length'])
+                post_data = self.rfile.read(content_length)
+                data = json.loads(post_data.decode('utf-8'))
+                
+                topic = data.get('topic', '')
+                if not topic:
+                    self.send_error(400, "Topic is required")
+                    return
+                
+                # Generate Hindi text using Gemini API
+                generated_text = generate_hindi_text(topic)
+                
+                self.send_response(200)
+                self.send_header('Content-type', 'application/json')
+                self.send_header('Access-Control-Allow-Origin', '*')
+                self.end_headers()
+                
+                response = {'text': generated_text}
+                self.wfile.write(json.dumps(response, ensure_ascii=False).encode('utf-8'))
+                
+            except Exception as e:
+                print(f"Error: {e}")
+                self.send_error(500, f"Internal server error: {str(e)}")
+        else:
+            self.send_error(404, "Not found")
+    
+    def do_OPTIONS(self):
+        self.send_response(200)
+        self.send_header('Access-Control-Allow-Origin', '*')
+        self.send_header('Access-Control-Allow-Methods', 'POST, OPTIONS')
+        self.send_header('Access-Control-Allow-Headers', 'Content-Type')
+        self.end_headers()
+
+def generate_hindi_text(topic):
+    """Generate Hindi text using Google Gemini API"""
+    api_key = os.environ.get('GEMINI_API_KEY')
+    if not api_key:
+        return "API key नहीं मिली। कृपया GEMINI_API_KEY सेट करें।"
+    
+    try:
+        url = f"https://generativelanguage.googleapis.com/v1beta/models/gemini-1.5-flash-latest:generateContent?key={api_key}"
+        
+        prompt = f"""कृपया '{topic}' विषय पर हिंदी में एक छोटा और रोचक लेख लिखें। लेख लगभग 150-200 शब्दों का होना चाहिए और आसान हिंदी में लिखा गया होना चाहिए। कृपया केवल हिंदी पाठ ही वापस करें, कोई अतिरिक्त जानकारी या स्पष्टीकरण नहीं।"""
+        
+        payload = {
+            "contents": [{
+                "parts": [{
+                    "text": prompt
+                }]
+            }],
+            "generationConfig": {
+                "temperature": 0.7,
+                "topK": 40,
+                "topP": 0.95,
+                "maxOutputTokens": 300
+            }
+        }
+        
+        headers = {
+            'Content-Type': 'application/json'
+        }
+        
+        response = requests.post(url, json=payload, headers=headers, timeout=30)
+        response.raise_for_status()
+        
+        result = response.json()
+        
+        if 'candidates' in result and len(result['candidates']) > 0:
+            if 'content' in result['candidates'][0] and 'parts' in result['candidates'][0]['content']:
+                generated_text = result['candidates'][0]['content']['parts'][0]['text']
+                return generated_text.strip()
+        
+        return f"'{topic}' के बारे में टेक्स्ट जेनरेट करने में समस्या हुई।"
+        
+    except requests.exceptions.RequestException as e:
+        print(f"API request error: {e}")
+        return f"API कॉल में त्रुटि हुई। कृपया बाद में कोशिश करें।"
+    except Exception as e:
+        print(f"Unexpected error: {e}")
+        return f"अनपेक्षित त्रुटि हुई: {str(e)}"
+
+def run_server():
+    """Run the HTTP server"""
+    server_address = ('', 5000)
+    httpd = HTTPServer(server_address, CustomHandler)
+    print(f"Server running on http://0.0.0.0:5000")
+    httpd.serve_forever()
+
+if __name__ == '__main__':
+    run_server()

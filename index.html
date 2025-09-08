@@ -404,9 +404,17 @@
         <div class="action-buttons">
           <button id="voiceBtn" class="btn btn-secondary">🎤 Voice</button>
           <button id="ocrBtn" class="btn btn-secondary">📷 OCR</button>
+          <button id="aiBtn" class="btn btn-secondary" style="background:#9f7aea">🤖 AI Generate</button>
         </div>
       </div>
       <input type="file" id="imageFile" accept="image/*" style="display: none;">
+      
+      <!-- AI Topic Input (Hidden by default) -->
+      <div id="aiTopicContainer" style="display: none; margin-top: 16px;">
+        <input type="text" id="aiTopicInput" placeholder="विषय दर्ज करें (जैसे: स्वास्थ्य, शिक्षा, तकनीक)" style="width: 70%; padding: 12px; border: 2px solid #e1e5e9; border-radius: 8px; font-size: 16px;">
+        <button id="generateAiTextBtn" class="btn btn-primary" style="margin-left: 10px; padding: 12px 20px;">Generate</button>
+        <button id="cancelAiBtn" class="btn btn-secondary" style="margin-left: 5px; padding: 12px 16px;">Cancel</button>
+      </div>
     </div>
     
     <!-- Reading Mode & Settings -->
@@ -507,6 +515,11 @@
     const voiceBtn = document.getElementById('voiceBtn');
     const ocrBtn = document.getElementById('ocrBtn');
     const imageFile = document.getElementById('imageFile');
+    const aiBtn = document.getElementById('aiBtn');
+    const aiTopicContainer = document.getElementById('aiTopicContainer');
+    const aiTopicInput = document.getElementById('aiTopicInput');
+    const generateAiTextBtn = document.getElementById('generateAiTextBtn');
+    const cancelAiBtn = document.getElementById('cancelAiBtn');
     const timeDisplay = document.getElementById('timeDisplay');
     const progressFill = document.getElementById('progressFill');
     const audioFileName = document.getElementById('audioFileName');
@@ -575,6 +588,9 @@
       voiceBtn.addEventListener('click', startVoiceInput);
       ocrBtn.addEventListener('click', () => imageFile.click());
       imageFile.addEventListener('change', handleImageUpload);
+      aiBtn.addEventListener('click', showAiTopicInput);
+      generateAiTextBtn.addEventListener('click', generateAiText);
+      cancelAiBtn.addEventListener('click', hideAiTopicInput);
       
       // Speech recognition setup
       if ('webkitSpeechRecognition' in window || 'SpeechRecognition' in window) {
@@ -654,12 +670,12 @@
         return;
       }
       
-      const mode = document.querySelector('input[name="readingMode"]:checked').value;
+      const selectedMode = document.querySelector('input[name="readingMode"]:checked').value;
       const speed = parseInt(speedSlider.value);
       const pitch = parseFloat(pitchSlider.value);
       const duration = parseInt(durationSlider.value);
       
-      if (mode === 'randomization') {
+      if (selectedMode === 'randomization') {
         const words = text.split(/\s+/).filter(word => word.length > 0);
         const wordsNeeded = Math.floor(duration * speed / 60);
         let randomizedText = [];
@@ -679,11 +695,11 @@
       downloadBtn.disabled = false;
       
       // Update audio file name
-      const mode = document.querySelector('input[name="readingMode"]:checked').value;
-      const speed = speedSlider.value;
-      const pitch = pitchSlider.value;
+      const currentMode = document.querySelector('input[name="readingMode"]:checked').value;
+      const speedValue = speedSlider.value;
+      const pitchValue = pitchSlider.value;
       const tone = toneSelect.value;
-      audioFileName.textContent = `Hindi Speech - ${mode} mode (${speed} WPM, ${pitch}x pitch, ${tone} voice)`;
+      audioFileName.textContent = `Hindi Speech - ${currentMode} mode (${speedValue} WPM, ${pitchValue}x pitch, ${tone} voice)`;
       
       generateBtn.textContent = '✅ Audio Generated';
       setTimeout(() => {
@@ -849,6 +865,55 @@
         console.error('OCR Error:', error);
         alert('OCR में त्रुटि हुई। कृपया स्पष्ट इमेज का उपयोग करें।');
         ocrBtn.textContent = '📷 OCR';
+      }
+    }
+    
+    // AI Text Generation Functions
+    function showAiTopicInput() {
+      aiTopicContainer.style.display = 'block';
+      aiTopicInput.focus();
+    }
+    
+    function hideAiTopicInput() {
+      aiTopicContainer.style.display = 'none';
+      aiTopicInput.value = '';
+    }
+    
+    async function generateAiText() {
+      const topic = aiTopicInput.value.trim();
+      if (!topic) {
+        alert('कृपया कोई विषय दर्ज करें');
+        return;
+      }
+      
+      generateAiTextBtn.textContent = '⏳ जेनरेट हो रहा है...';
+      generateAiTextBtn.disabled = true;
+      
+      try {
+        const response = await fetch('/api/generate-text', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json'
+          },
+          body: JSON.stringify({ topic: topic })
+        });
+        
+        if (!response.ok) {
+          throw new Error('API request failed');
+        }
+        
+        const data = await response.json();
+        textInput.value += data.text + ' ';
+        updateCounts();
+        saveText();
+        hideAiTopicInput();
+        
+      } catch (error) {
+        console.error('AI text generation error:', error);
+        alert('AI टेक्स्ट जेनरेशन में त्रुटि हुई। कृपया फिर से कोशिश करें।');
+      } finally {
+        generateAiTextBtn.textContent = 'Generate';
+        generateAiTextBtn.disabled = false;
       }
     }
     
