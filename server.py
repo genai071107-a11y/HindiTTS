@@ -94,10 +94,23 @@ def generate_hindi_text(topic):
 
 def run_server():
     """Run the HTTP server"""
-    server_address = ('', 5000)
-    httpd = HTTPServer(server_address, CustomHandler)
-    print(f"Server running on http://0.0.0.0:5000")
-    httpd.serve_forever()
+    import socket
+    
+    # Find available port starting from 5000
+    port = 5000
+    while port < 5010:
+        try:
+            server_address = ('', port)
+            httpd = HTTPServer(server_address, CustomHandler)
+            print(f"Server running on http://0.0.0.0:{port}")
+            httpd.serve_forever()
+            break
+        except OSError as e:
+            if e.errno == 98:  # Address already in use
+                port += 1
+                continue
+            else:
+                raise
 
 if __name__ == '__main__':
     run_server()
