@@ -124,7 +124,7 @@ function App() {
       const formData = new FormData()
       formData.append('document', file)
       
-      const response = await axios.post('/api/extract-document-text', formData, {
+      const response = await axios.post('http://localhost:3001/api/extract-document-text', formData, {
         headers: {
           'Content-Type': 'multipart/form-data'
         }
@@ -146,7 +146,7 @@ function App() {
     
     setIsGenerating(true)
     try {
-      const response = await axios.post('/api/generate-text', {
+      const response = await axios.post('http://localhost:3001/api/generate-text', {
         topic: aiTopic
       })
       
