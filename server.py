@@ -6,6 +6,9 @@ from http.server import HTTPServer, SimpleHTTPRequestHandler
 from urllib.parse import urlparse, parse_qs
 import threading
 import time
+import io
+import cgi
+from PyPDF2 import PdfReader
 
 class CustomHandler(SimpleHTTPRequestHandler):
     def do_POST(self):
@@ -34,6 +37,45 @@ class CustomHandler(SimpleHTTPRequestHandler):
             except Exception as e:
                 print(f"Error: {e}")
                 self.send_error(500, f"Internal server error: {str(e)}")
+                
+        elif self.path == '/api/extract-pdf-text':
+            try:
+                # Parse multipart form data
+                content_type = self.headers['content-type']
+                if not content_type.startswith('multipart/form-data'):
+                    self.send_error(400, "Expected multipart/form-data")
+                    return
+                
+                # Parse the multipart data
+                form = cgi.FieldStorage(
+                    fp=self.rfile,
+                    headers=self.headers,
+                    environ={'REQUEST_METHOD': 'POST'}
+                )
+                
+                if 'pdf' not in form:
+                    self.send_error(400, "PDF file is required")
+                    return
+                
+                pdf_file = form['pdf']
+                if not pdf_file.filename.lower().endswith('.pdf'):
+                    self.send_error(400, "File must be a PDF")
+                    return
+                
+                # Extract text from PDF
+                extracted_text = extract_pdf_text(pdf_file.file.read())
+                
+                self.send_response(200)
+                self.send_header('Content-type', 'application/json')
+                self.send_header('Access-Control-Allow-Origin', '*')
+                self.end_headers()
+                
+                response = {'text': extracted_text}
+                self.wfile.write(json.dumps(response, ensure_ascii=False).encode('utf-8'))
+                
+            except Exception as e:
+                print(f"PDF processing error: {e}")
+                self.send_error(500, f"PDF processing error: {str(e)}")
         else:
             self.send_error(404, "Not found")
     
@@ -91,6 +133,34 @@ def generate_hindi_text(topic):
     except Exception as e:
         print(f"Unexpected error: {e}")
         return f"अनपेक्षित त्रुटि हुई: {str(e)}"
+
+def extract_pdf_text(pdf_data):
+    """Extract text from PDF using PyPDF2"""
+    try:
+        # Create a file-like object from the PDF data
+        pdf_file = io.BytesIO(pdf_data)
+        
+        # Create a PDF reader object
+        pdf_reader = PdfReader(pdf_file)
+        
+        # Extract text from all pages
+        text = ""
+        for page_num in range(len(pdf_reader.pages)):
+            page = pdf_reader.pages[page_num]
+            page_text = page.extract_text()
+            text += page_text + "\n"
+        
+        # Clean up the text
+        text = text.strip()
+        
+        if not text:
+            return "PDF से टेक्स्ट निकालने में समस्या हुई। कृपया सुनिश्चित करें कि PDF में टेक्स्ट है (स्कैन की गई इमेज नहीं)।"
+        
+        return text
+        
+    except Exception as e:
+        print(f"PDF extraction error: {e}")
+        return f"PDF प्रोसेसिंग में त्रुटि: {str(e)}"
 
 def run_server():
     """Run the HTTP server"""
