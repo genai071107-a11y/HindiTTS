@@ -9,6 +9,7 @@ import time
 import io
 import cgi
 from PyPDF2 import PdfReader
+from docx import Document
 
 class CustomHandler(SimpleHTTPRequestHandler):
     def do_POST(self):
@@ -38,7 +39,7 @@ class CustomHandler(SimpleHTTPRequestHandler):
                 print(f"Error: {e}")
                 self.send_error(500, f"Internal server error: {str(e)}")
                 
-        elif self.path == '/api/extract-pdf-text':
+        elif self.path == '/api/extract-document-text':
             try:
                 # Parse multipart form data
                 content_type = self.headers['content-type']
@@ -53,17 +54,28 @@ class CustomHandler(SimpleHTTPRequestHandler):
                     environ={'REQUEST_METHOD': 'POST'}
                 )
                 
-                if 'pdf' not in form:
-                    self.send_error(400, "PDF file is required")
+                if 'document' not in form:
+                    self.send_error(400, "Document file is required")
                     return
                 
-                pdf_file = form['pdf']
-                if not pdf_file.filename.lower().endswith('.pdf'):
-                    self.send_error(400, "File must be a PDF")
+                doc_file = form['document']
+                filename = doc_file.filename.lower()
+                
+                if not (filename.endswith('.pdf') or filename.endswith('.doc') or filename.endswith('.docx')):
+                    self.send_error(400, "File must be PDF, DOC, or DOCX")
                     return
                 
-                # Extract text from PDF
-                extracted_text = extract_pdf_text(pdf_file.file.read())
+                # Extract text based on file type
+                file_data = doc_file.file.read()
+                
+                if filename.endswith('.pdf'):
+                    extracted_text = extract_pdf_text(file_data)
+                elif filename.endswith('.docx'):
+                    extracted_text = extract_docx_text(file_data)
+                elif filename.endswith('.doc'):
+                    extracted_text = "DOC files are not supported. Please convert to DOCX or PDF format."
+                else:
+                    extracted_text = "Unsupported file format."
                 
                 self.send_response(200)
                 self.send_header('Content-type', 'application/json')
@@ -74,8 +86,8 @@ class CustomHandler(SimpleHTTPRequestHandler):
                 self.wfile.write(json.dumps(response, ensure_ascii=False).encode('utf-8'))
                 
             except Exception as e:
-                print(f"PDF processing error: {e}")
-                self.send_error(500, f"PDF processing error: {str(e)}")
+                print(f"Document processing error: {e}")
+                self.send_error(500, f"Document processing error: {str(e)}")
         else:
             self.send_error(404, "Not found")
     
@@ -161,6 +173,39 @@ def extract_pdf_text(pdf_data):
     except Exception as e:
         print(f"PDF extraction error: {e}")
         return f"PDF प्रोसेसिंग में त्रुटि: {str(e)}"
+
+def extract_docx_text(docx_data):
+    """Extract text from DOCX using python-docx"""
+    try:
+        # Create a file-like object from the DOCX data
+        docx_file = io.BytesIO(docx_data)
+        
+        # Create a Document object
+        doc = Document(docx_file)
+        
+        # Extract text from all paragraphs
+        text = ""
+        for paragraph in doc.paragraphs:
+            text += paragraph.text + "\n"
+        
+        # Extract text from tables if any
+        for table in doc.tables:
+            for row in table.rows:
+                for cell in row.cells:
+                    text += cell.text + " "
+                text += "\n"
+        
+        # Clean up the text
+        text = text.strip()
+        
+        if not text:
+            return "DOCX से टेक्स्ट निकालने में समस्या हुई। कृपया सुनिश्चित करें कि फाइल में टेक्स्ट है।"
+        
+        return text
+        
+    except Exception as e:
+        print(f"DOCX extraction error: {e}")
+        return f"DOCX प्रोसेसिंग में त्रुटि: {str(e)}"
 
 def run_server():
     """Run the HTTP server"""
